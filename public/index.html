@@ -1,0 +1,157 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Cat Head 3D</title>
+<meta name="description" content="A real cat's head in 3D, drawn live in your browser with WebGL2. Drag to turn, pinch or scroll to zoom, tap to make it blink.">
+<meta name="theme-color" content="#20282b"><meta property="og:type" content="website"><meta property="og:title" content="Cat Head 3D"><meta property="og:description" content="A real cat's head in 3D, drawn live in your browser with WebGL2."><meta property="og:url" content="https://nitmoi-games.github.io/cat-head-3d/"><meta property="og:image" content="https://nitmoi-games.github.io/cat-head-3d/og.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A 3D orange tabby cat with green eyes"><meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://nitmoi-games.github.io/cat-head-3d/"><link rel="icon" href="favicon.svg" type="image/svg+xml">
+<style>html,body{margin:0;height:100%;background:#20282b;overflow:hidden;color:#e8e6e0;font:14px/1.6 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab;outline-offset:-3px}canvas:active{cursor:grabbing}
+#m{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;pointer-events:none}
+#b{position:fixed;left:50%;top:50%;width:140px;height:2px;margin-left:-70px;background:#ffffff22}#b i{display:block;height:100%;width:0;background:#e8e6e0}</style></head>
+<body><canvas id="c" tabindex="0" aria-label="3D view of a cat's head. Drag or use the arrow keys to turn, pinch or scroll to zoom, tap to blink"></canvas><div id="m" role="status"></div><div id="b" role="progressbar" aria-label="Loading"><i></i></div>
+<script>
+(async()=>{
+const cv=document.getElementById('c'),msg=document.getElementById('m');
+if(!window.DecompressionStream)throw Error('please update your browser');
+const gl=cv.getContext('webgl2',{antialias:true,alpha:false});if(!gl)throw Error('this browser does not support WebGL2');
+// cat.bin holds the shape, hair and colours of the cat. It is not covered by the MIT License (see LICENSE-CAT-DATA.md)
+const bar=document.getElementById('b'),rs=await fetch('cat.bin');if(!rs.ok)throw Error('could not load cat.bin ('+rs.status+')');
+const total=+rs.headers.get('content-length')||0,parts=[];let got=0;for(const rd=rs.body.getReader();;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;if(total)bar.firstChild.style.width=Math.min(100,got/total*100)+'%'}
+const buf=await new Response(new Blob(parts).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+const hl=new DataView(buf).getUint32(0,true),D=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,hl)));let off=4+hl;const sec={};for(const k in D.s){const l=D.s[k][0];sec[k]=new Uint8Array(buf,off,l);off+=l+(-l&3)}
+const v3=a=>`vec3(${a.map(x=>x.toFixed(5)).join(',')})`,arr=a=>`float[17](${a.map(x=>x.toFixed(4)).join(',')})`;
+const COM=`#version 300 es
+precision highp float;precision highp int;uniform vec3 eye;uniform vec2 res;uniform vec4 lid;
+const vec3 L1=normalize(vec3(-.55,.75,.62)),L2=normalize(vec3(.85,.15,.35)),L3=normalize(vec3(.35,.55,-.85));
+vec3 lin(vec3 c){return pow(max(c,0.),vec3(2.2));}
+vec3 lit(vec3 a,vec3 n,float w){float k=clamp(dot(n,L1)*(1.-w)+w,0.,1.),f=clamp(dot(n,L2)*.6+.4,0.,1.),b=clamp(dot(n,L3)*.7+.2,0.,1.),u=.5+.5*n.y;return a*(vec3(.27,.28,.30)+vec3(.86,.82,.76)*k+vec3(.13,.15,.18)*f+vec3(.16,.15,.13)*b+vec3(.13)*u);}
+vec3 bg(vec2 q){float d=length((q-vec2(.5,.55))*vec2(1.,1.1));return mix(vec3(.37,.43,.44),vec3(.10,.125,.135),smoothstep(.0,.82,d));}
+vec3 fin(vec3 c){c=max(c,0.);c=c*(1.+c*.12)/(1.+c*.34);return pow(c*1.02,vec3(1./2.2));}
+const vec3 EC=${v3(D.EC)},EA=${v3(D.EA)},EB=${v3(D.EB)},EN=${v3(D.EN)};const float U0=${D.u[0].toFixed(4)},U1=${D.u[1].toFixed(4)},FU[17]=${arr(D.fu)},FL[17]=${arr(D.fl)};
+float cx(float u){return acos(clamp(1.-2.*(u-U0)/(U1-U0),-1.,1.))*5.0929582;}float cv(float a[17],float x){int i=int(min(floor(x),15.));return mix(a[i],a[i+1],x-float(i));}
+const float PR[96]=float[96](${D.pr.map(x=>x.toFixed(4)).join(',')});const vec2 CO=vec2(${D.co.map(x=>x.toFixed(4)).join(',')});
+// distance to the edge of the eye opening (cm, >0 inside); y: the same for a fully open eye
+vec2 opening(vec3 p){float s=p.x<0.?-1.:1.;vec3 q=p*vec3(s,1.,1.)-EC;float r=length(q);q/=r;float f=dot(q,EN);if(f<.2||r>2.2)return vec2(-9.);float a=dot(q,EA),b=dot(q,EB),x=cx(a),up=cv(FU,x),lo=cv(FL,x),e=s>0.?lid.x:lid.y,k=clamp(x,.12,15.88),da=(cos((k-.12)*.19634954)-cos((k+.12)*.19634954))*(U1-U0)*.5+1e-4;vec2 sl=vec2(cv(FU,k+.12)-cv(FU,k-.12),cv(FL,k+.12)-cv(FL,k-.12))/da;
+ float cl=mix(lo,up,.10)+.02,lo2=mix(lo,cl+.03,smoothstep(.55,.0,e)),up2=mix(cl,up,e);vec2 g=vec2(a,b)-CO;float t=atan(g.y,g.x)*15.2788745;if(t<0.)t+=96.;int i=int(t)%96;float h=PR[(i+1)%96]-PR[i],R=PR[i]+h*fract(t),op=(R-length(g))/sqrt(1.+h*h*233.445/(R*R)),c=.03*smoothstep(.8,1.,e);vec2 w=1./sqrt(1.+sl*sl*e*e);return vec2(min(op,min((up2+c-b)*w.x,(b-lo2+c)*w.y)),op)*1.25-max(r-1.36,0.)*3.;}`;
+const MV=`uniform mat4 vp;uniform vec3 hd,hp;uniform vec4 eL,eR;uniform float br;
+const vec3 RT=${v3(D.er)},RU=${v3(D.eu)},RN=${v3(D.en)},RX=normalize(cross(RU,RN)),RL=normalize(cross(RU,vec3(1.,0.,-.35))),HB=${v3(D.hq.slice(1,4))};const mat3 HA=mat3(${[4,7,8,7,5,9,8,9,6].map(i=>D.hq[i].toFixed(6)).join(',')});const float HK=${D.hq[0].toFixed(5)};
+vec3 ax(vec3 v,vec3 a,float g){return v*cos(g)+cross(a,v)*sin(g)+a*dot(a,v)*(1.-cos(g));}
+// one ear (cat's left, seen from its axis). e: turn outwards and back, lie down, curl of the tip, lag of the tip
+float hdist(vec3 q){return HK+dot(q,HB)+dot(q,HA*q);}
+vec3 earf(vec3 q,vec4 e){float d=clamp(hdist(q),-.5,6.),h=dot(q,RU),r=length(q-RU*h),fa=(1.-smoothstep(2.0,3.9,r))*smoothstep(-.1,1.3,q.x+RT.x)*smoothstep(-2.6,-.9,h);if(fa<=0.)return q;
+ float up=smoothstep(-.2,3.1,d),tp=smoothstep(1.3,4.2,h),nr=smoothstep(.5,1.8,e.x);vec3 q0=q;
+ q-=RX*dot(q,RX)*nr*.26*smoothstep(.4,2.2,d);
+ q=ax(q-RU*1.8,RX,e.z*tp)+RU*1.8;
+ q=ax(q,RU,(e.x+e.w*tp)*fa*mix(.40,1.,up));
+ vec3 g=HB+2.*(HA*q);float on=1.-smoothstep(.5,2.4,d);q+=g*clamp((hdist(q0)-hdist(q))/max(dot(g,g),.3),-1.6,1.6)*on;
+ g=normalize(g);q-=g*.24*nr*on*fa*(1.-fa)*4.*smoothstep(-.4,-1.8,dot(q,RX));
+ return ax(q+RU*.4,RL,e.y*fa*mix(.25,1.,up))-RU*.4;}
+void earmv(inout vec3 p,inout vec3 n,inout vec3 d,float s){vec4 e=s>0.?eL:eR;vec3 m=vec3(s,1.,1.),q=p*m-RT;if(dot(q,q)>42.||dot(abs(e),vec4(1.))<1e-4)return;const float E=.04;vec3 c=earf(q,e),a=n*m,t=normalize(abs(a.y)<.8?cross(a,vec3(0.,1.,0.)):cross(a,vec3(1.,0.,0.))),b=cross(a,t);
+ vec3 ct=earf(q+t*E,e)-c,cb=earf(q+b*E,e)-c;if(dot(d,d)>0.){vec3 g=earf(q+normalize(d)*m*E,e)-c;d=normalize(g+1e-6)*m;}n=normalize(cross(ct,cb)+a*1e-6)*m;p=(c+RT)*m;}
+vec3 hr(vec3 v,float w){return ax(ax(ax(v,vec3(0.,0.,1.),hd.z*w),vec3(1.,0.,0.),hd.y*w),vec3(0.,1.,0.),hd.x*w);}
+void mv(inout vec3 p,inout vec3 n,inout vec3 d){float w=smoothstep(-9.,-4.2,p.y+.25*p.z);const vec3 o=vec3(0.,-3.,-3.);p+=n*br*.10*smoothstep(-5.,-10.,p.y);p=hr(p-o,w)+o+hp*w;n=hr(n,w);d=hr(d,w);}`;
+const UPB_=(()=>{const a=D.EA[1],b=D.EB[1],l=Math.hypot(a,b);return`const vec2 UPB=vec2(${(a/l).toFixed(4)},${(b/l).toFixed(4)});`})();const NO=UPB_+`float h1(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}float ns(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}`;
+const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(o));return o};
+const prog=(v,f)=>{const p=gl.createProgram();gl.attachShader(p,sh(gl.VERTEX_SHADER,v));gl.attachShader(p,sh(gl.FRAGMENT_SHADER,f));gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));const u={},n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);for(let i=0;i<n;i++){const a=gl.getActiveUniform(p,i).name;u[a]=gl.getUniformLocation(p,a)}return{p,u}};
+// ---- skin and ears
+const NS_=`const vec3 NS[${D.nos.length}]=vec3[${D.nos.length}](${D.nos.map((q,i)=>`vec3(${q[0].toFixed(4)},${(q[1]).toFixed(4)},${[.000,.003,.036,.040][i].toFixed(4)})`).join(',')});`;
+const PS=prog(COM+MV+`layout(location=0)in vec3 p;layout(location=1)in vec4 n;layout(location=2)in vec2 uv;layout(location=3)in vec4 c;layout(location=4)in vec4 k;out vec3 P,N,R;out vec2 U;out vec4 C;flat out int K;out float V,S;void main(){vec3 q=p*20.,m=n.xyz,d=vec3(0.);K=int(k.x*255.+.5);V=k.y;R=q;S=k.w;earmv(q,m,d,K==1?1.:K==2?-1.:q.x<0.?-1.:1.);mv(q,m,d);P=q;N=m;U=uv;C=c;gl_Position=vp*vec4(q,1.);}`,
+COM+NO+NS_+`in vec3 P,N,R;in vec2 U;in vec4 C;flat in int K;in float V,S;uniform sampler2D tex;out vec4 o;void main(){vec3 n=normalize(N),v=normalize(eye-P);float nv=dot(n,v);vec3 a=lin(C.rgb),r;
+if(K==0){vec2 e=opening(R);if(e.x>0.)discard;if(!gl_FrontFacing){o=vec4(fin(R.y>1.4?vec3(.26,.13,.06):vec3(.030,.014,.011)),1.);return;}
+ a=mix(a,lin(texture(tex,U).rgb),C.a);float g=0.;if(R.z>4.4&&R.y<-2.&&R.y>-2.75&&abs(R.x)<.8){vec2 m=vec2(abs(R.x),R.y);float dn=9.;for(int j=0;j<${D.nos.length-1};j++){vec2 b=NS[j+1].xy-NS[j].xy,c=m-NS[j].xy;float h=clamp(dot(c,b)/dot(b,b),0.,1.);dn=min(dn,length(c-b*h)-mix(NS[j].z,NS[j+1].z,h));}float dk=smoothstep(.014,-.020,dn);a=mix(a,vec3(.016,.005,.004),dk);a*=1.-.38*smoothstep(.09,-.01,dn)*(1.-dk);}
+ if(e.y>-.05){vec3 s=vec3(.55,.34,.20)*(.86+.22*ns(R.xy*vec2(26.,9.)));a=mix(a,mix(vec3(.72,.52,.34),s,smoothstep(.05,.4,e.y)),smoothstep(-.05,.03,e.y));}
+ a=mix(a,vec3(.70,.50,.33),smoothstep(-.17,-.05,e.y)*smoothstep(.985,.86,R.x>0.?lid.x:lid.y));float w=fwidth(e.x)+.012;a=mix(a,vec3(.42,.25,.20),smoothstep(-.12,-.05,e.x)*.45);{vec3 ed=R*vec3(R.x<0.?-1.:1.,1.,1.)-EC;vec2 eg=(vec2(dot(ed,EA),dot(ed,EB))/length(ed)-CO);float lo_=smoothstep(.05,-.22,eg.y)*(1.-smoothstep(-.42,-.52,eg.x))*smoothstep(.85,.6,eg.x),up_=smoothstep(-.05,.25,eg.y)*smoothstep(.45,-.25,eg.x);a=mix(a,vec3(.010,.006,.005),smoothstep(-.046-.030*up_,-.026-.018*up_,e.x)*mix(.98,.72,lo_));float ax_=abs(R.x);if(ax_>.7&&ax_<1.65&&R.z>2.6){vec2 ta=vec2(${D.tc[0].toFixed(4)},${D.tc[1].toFixed(4)}),tb=vec2(${D.tc[2].toFixed(4)},${D.tc[3].toFixed(4)})-ta,tq=R.yz-ta;float th=clamp(dot(tq,tb)/dot(tb,tb),0.,1.),tw=length(tq-tb*th)/mix(${D.tc[4].toFixed(4)},${D.tc[5].toFixed(4)},th);a=mix(a,mix(vec3(.022,.012,.010),vec3(.15,.08,.055),th),smoothstep(1.,.55,tw)*mix(.95,.6,th)*smoothstep(.7,.85,ax_)*smoothstep(1.5,1.2,ax_));}}g=smoothstep(-.11,-.08,e.x)*smoothstep(-.035,-.065,e.x)*.30;
+ float ns_=C.a*smoothstep(4.8,5.2,R.z)*step(R.y,-1.5)*step(-2.7,R.y);r=lit(a,n,.45);vec3 h=normalize(v+L1);r+=(g*.5+ns_*.16)*pow(max(dot(n,h),0.),38.);
+}else{bool in_=nv>0.;if(!in_)n=-n;a=in_?lin(texture(tex,U).rgb)*vec3(.97,.90,.88):a;float ed=smoothstep(.80,1.,C.a);r=lit(a,in_?normalize(n+vec3(0.,.45,.7)):n,.5);float th=pow(clamp(dot(-n,L3)*.5+.5,0.,1.),2.)*(.35+.65*V);r+=in_?vec3(.20,.065,.045)*th*.7:vec3(.10,.035,.02)*th*.5;if(in_)r*=mix(.55,1.,smoothstep(-.02,.35,V+ed*.3))*mix(vec3(1.),vec3(.34,.24,.22),S);}
+o=vec4(mix(bg(gl_FragCoord.xy/res),fin(r),smoothstep(-13.,-9.,P.y)),1.);}`);
+// ---- hair: one ribbon per hair, always turned to the camera
+const HV=rows=>COM+MV+`layout(location=0)in vec4 p;layout(location=1)in vec4 d;layout(location=2)in vec4 n;layout(location=3)in vec4 c;uniform float px,wk;out vec3 C,N,T,P;out float t;void main(){int i=gl_InstanceID;t=float(gl_VertexID/2)/${rows}.;float sd=float(gl_VertexID%2)*2.-1.,L=p.w*20.;vec3 q=p.xyz*20.,m=normalize(n.xyz),D=normalize(d.xyz);
+ bool wh=d.w>.8;bool ld=!wh&&d.w>.1&&d.w<.3;if(ld){L*=smoothstep(-.10,-.16,opening(q).x)*smoothstep(.985,.86,q.x>0.?lid.x:lid.y);if(L<.01){gl_Position=vec4(2.,2.,2.,1.);return;}}float ks=wh?0.:(d.w>.3?1.:d.w<-.3?-1.:0.);if(ks==0.)ks=q.x<0.?-1.:1.;vec3 z0=q,z1=m,z2=D;if(!wh)earmv(z0,z1,z2,ks);
+ vec3 x=z0+z2*L*t,tg;if(wh)x+=vec3(0.,-.075,-.035)*L*L*t*t*.45;else x-=z1*L*t*t*.20;tg=wh?normalize(D+vec3(0.,-.15,-.07)*L*t*.45):normalize(z2-z1*.4*t);m=z1;
+ mv(x,m,tg);vec3 V=eye-x;float ds=length(V);V/=ds;mv(z0,z1,z2);if(!wh&&dot(z1,normalize(eye-z0))<-.40){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float w=c.a*.102*wk;w=max(w*(wh?mix(1.,.18,t):mix(1.,.22,t*t)),px*ds*(wh?.50:.42));x+=normalize(cross(tg,V)+1e-5)*sd*w*.5;P=x;C=c.rgb;N=m;T=tg;gl_Position=vp*vec4(x,1.);}`;
+const HF=COM+`in vec3 C,N,T,P;in float t;out vec4 o;void main(){vec3 n=normalize(N),T1=normalize(T),v=normalize(eye-P),h=normalize(v+L1),a=lin(C);float th=dot(T1,h),s=sqrt(max(0.,1.-th*th)),tl=dot(T1,L1),df=sqrt(max(0.,1.-tl*tl));
+vec3 m=normalize(n+T1*.18);vec3 r=lit(a,m,.42)*mix(.60,1.12,smoothstep(0.,.75,t))*(.84+.20*df);r+=mix(vec3(1.),a,.45)*pow(s,60.)*.05*clamp(dot(n,L1)+.35,0.,1.)*t;float f=pow(1.-abs(dot(n,v)),3.);r+=a*f*(.22+.35*clamp(dot(n,L3)+.3,0.,1.));
+o=vec4(mix(bg(gl_FragCoord.xy/res),fin(r),smoothstep(-13.,-8.8,P.y)),1.);}`;
+const PH=prog(HV('3'),HF),PW=prog(HV('9'),HF);
+// ---- collar
+const PC=prog(COM+MV+`layout(location=0)in vec3 p;layout(location=1)in vec3 n;layout(location=2)in vec3 t;out vec3 P,N,U;void main(){vec3 q=p,m=n,d=vec3(0.);mv(q,m,d);P=q;N=m;U=t;gl_Position=vp*vec4(q,1.);}`,
+COM+NO+`in vec3 P,N,U;out vec4 o;float ln(float x,float w){float f=abs(fract(x)-.5),a=fwidth(x)*.75+.02;return mix(1.-smoothstep(w-a,w+a,f),w*2.,smoothstep(.35,.9,a));}
+void main(){vec3 n=normalize(N),v=normalize(eye-P);if(dot(n,v)<0.)n=-n;vec3 h=normalize(v+L1),a,r;int m=int(U.z+.5);
+if(m==0){vec2 c=vec2(U.x,U.y)/.172;float w1=ln(c.x,.20),w2=ln(c.y,.20),tw=.5+.5*sin((c.x+c.y)*18.);tw=mix(tw,.5,smoothstep(.02,.07,fwidth(c.x)));a=vec3(.56,.56,.53);a=mix(a,vec3(.050,.085,.165),max(w1,w2)*.80+w1*w2*.17);a*=.86+.20*tw+.12*(ns(U.xy*22.)-.5);r=lit(a,n,.30)*mix(.62,1.,smoothstep(.56,.40,abs(U.y)));}
+else if(m==1){a=vec3(.66,.63,.55);r=lit(a,n,.45)+vec3(.35)*pow(max(dot(n,h),0.),50.)+.10*pow(1.-max(dot(n,v),0.),3.);}
+else if(m==3){float e=length(vec2(U.x/.66,(U.y-.50)/.34));if(e<1.)discard;a=vec3(.72,.70,.64);r=lit(a,n,.45)*mix(.75,1.,smoothstep(1.,1.12,e))+vec3(.25)*pow(max(dot(n,h),0.),50.);}
+else{vec3 R=reflect(-v,n);r=vec3(.62,.57,.48)*mix(.22,1.25,smoothstep(-.35,.75,R.y))+vec3(1.)*pow(max(dot(n,h),0.),70.);}
+o=vec4(fin(r),1.);}`);
+// ---- eyes
+const PE=prog(COM+MV+`layout(location=0)in vec3 q;uniform float sd;out vec3 P,Q,E;void main(){Q=q;vec3 m=vec3(sd,1.,1.),p=(EC+q*(${D.ER.toFixed(3)}+.035*smoothstep(.55,.95,dot(q,EN))))*m,n=normalize(q)*m,d=(eye-p);mv(p,n,d);P=p;E=n;gl_Position=vp*vec4(p,1.);}`,
+COM+NO+`in vec3 P,Q,E;uniform float sd,pu;uniform vec2 gz;uniform vec3 ve;out vec4 o;void main(){vec3 n=normalize(E),v=normalize(eye-P),q=normalize(Q);vec3 vl=normalize(ve*vec3(sd,1.,1.)-(EC+Q));
+ vec2 g=(vec2(dot(q,EA),dot(q,EB))-gz*vec2(sd,1.))*1.0,vv=vec2(dot(vl,EA),dot(vl,EB));float c=max(dot(vl,q),.25);vec2 i=g-(vv-g)*.13/c*.6;i=vec2(dot(i,vec2(UPB.y,-UPB.x)),dot(i,UPB));float r=length(i),an=atan(i.y,i.x);
+ vec2 pp=i/vec2(.36*pu+.02,.47*mix(1.,pu,.35));float pd=length(pp),aa=fwidth(pd)*1.2+.03;float fb=ns(vec2(an*13.,r*7.))*.6+ns(vec2(an*31.,r*11.))*.4;
+ vec3 a=mix(vec3(.235,.300,.070),vec3(.62,.56,.17),smoothstep(.34,.72,r+fb*.09));a*=.70+.52*fb;a=mix(a,vec3(.17,.12,.035),smoothstep(1.32,1.0,pd)*.65);
+ a=mix(a,vec3(.022,.018,.012),smoothstep(1.05,1.18,r));a=mix(a,vec3(.10,.065,.050),smoothstep(1.20,1.26,r));a=mix(vec3(.004),a,smoothstep(1.-aa,1.+aa,pd));vec2 t0=vec2(dot(q,EA),dot(q,EB))-vec2(${D.tl[0].toFixed(4)},${D.tl[1].toFixed(4)});float tr=length(t0)-${D.tl[2].toFixed(4)}+.022*smoothstep(0.,-.30,t0.x);if(t0.x<0.){float tk=smoothstep(.0,.03,tr);a=mix(a,mix(vec3(.05,.03,.02),vec3(.050,.032,.024),smoothstep(.01,.06,tr)),tk);}
+ vec2 e=opening((EC+Q*${D.ER.toFixed(3)})*vec3(sd,1.,1.));vec2 eg=vec2(dot(q,EA),dot(q,EB))-CO;float tp=smoothstep(-.12,.22,eg.y),inn=smoothstep(.35,-.35,eg.x),up=smoothstep(-.01,mix(.13,mix(.17,.21,inn),tp),e.x),sh=mix(mix(.55,.22,tp),1.,up);
+ float k=clamp(dot(n,L1)*.6+.45,0.,1.);vec3 r_=a*(vec3(.32,.33,.35)+vec3(.95,.92,.86)*k)*sh;r_+=a*.35*pow(clamp(dot(normalize(i),normalize(vec2(sd*.5,-.8))),0.,1.),2.)*smoothstep(.2,.6,r)*sh; // light gathered on the far side of the iris
+ vec3 R=reflect(-v,n);float fr=.025+.55*pow(1.-max(dot(n,v),0.),5.);vec3 sky=mix(vec3(.05,.05,.045),vec3(.75,.85,.95),smoothstep(-.15,.85,R.y));vec2 w=vec2(dot(R,normalize(vec3(.75,0.,.55))),dot(R,normalize(vec3(-.35,.8,-.15))));float win=smoothstep(.0,.04,.17-abs(w.x-.02))*smoothstep(.0,.04,.15-abs(w.y-.44))*step(0.,dot(R,L1));win*=1.-.75*smoothstep(.022,.008,abs(w.x-.02));
+ r_+=sky*fr*1.3*mix(.4,1.,up)+vec3(.95,.98,1.)*win*.62*smoothstep(.02,.12,e.x);float ot=smoothstep(.15,.55,eg.x);r_=mix(vec3(.012,.008,.007),r_,smoothstep(-.006+.004*tp+.010*ot,.014+.010*tp+.016*ot,e.x));o=vec4(fin(r_),1.);}`);
+const PB=prog(`#version 300 es
+void main(){gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,.9999,1.);}`,COM+NO+`out vec4 o;void main(){o=vec4(bg(gl_FragCoord.xy/res)+(h1(gl_FragCoord.xy)-.5)/200.,1.);}`);
+const B=gl.BYTE,UB=gl.UNSIGNED_BYTE,SH=gl.SHORT,US=gl.UNSIGNED_SHORT;
+const vao=(L,ix)=>{const a=gl.createVertexArray();gl.bindVertexArray(a);L.forEach(([d,n,t,dv,nm=true],i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,d,gl.STATIC_DRAW);gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,n,t,nm,0,0);if(dv)gl.vertexAttribDivisor(i,1)});if(ix){gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,ix,gl.STATIC_DRAW)}gl.bindVertexArray(null);return a};
+const VS=vao([[sec.p,3,SH],[sec.n,4,B],[sec.uv,2,US],[sec.c,4,UB],[sec.k,4,UB]],sec.i),nI=sec.i.length/4;
+const sl=(a,s,f,t)=>a.subarray(s*f,t===undefined?a.length:s*t),nw=D.nw,hv=(f,t)=>vao([[sl(sec.hp,8,f,t),4,SH,1],[sl(sec.hd,4,f,t),4,B,1],[sl(sec.hn,4,f,t),4,B,1],[sl(sec.hc,4,f,t),4,UB,1]]),VW=hv(0,nw),VH=hv(nw),nH=sec.hp.length/8-nw;
+const VC=(()=>{const a=gl.createVertexArray();gl.bindVertexArray(a);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,sec.cp,gl.STATIC_DRAW);for(let i=0;i<3;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,gl.FLOAT,false,36,i*12)}gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,sec.ci,gl.STATIC_DRAW);gl.bindVertexArray(null);return a})(),nC=sec.ci.length/4;
+const sp=[],si=[],a1=40,b1=28;for(let j=0;j<=b1;j++)for(let i=0;i<=a1;i++){const t=j/b1*Math.PI,f=i/a1*2*Math.PI;sp.push(Math.sin(t)*Math.cos(f),Math.cos(t),Math.sin(t)*Math.sin(f))}for(let j=0;j<b1;j++)for(let i=0;i<a1;i++){const k=j*(a1+1)+i;si.push(k,k+1,k+a1+1,k+1,k+a1+2,k+a1+1)}
+const VE=vao([[new Float32Array(sp),3,gl.FLOAT,0,false]],new Uint16Array(si)),V0=gl.createVertexArray();
+const bm=await createImageBitmap(new Blob([sec.tex],{type:'image/webp'}));gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,UB,bm);gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+// ---- behaviour
+const rnd=(a,b)=>a+Math.random()*(b-a),hs=(i,s)=>{const v=Math.sin(i*127.1+s*311.7)*43758.5453;return(v-Math.floor(v))*2-1},n1=(t,s)=>{const i=Math.floor(t),f=t-i,u=f*f*(3-2*f);return hs(i,s)*(1-u)+hs(i+1,s)*u};
+const S={hd:[0,0,0],hp:[0,0,0],er:[0,0,0,0,0,0,0,0],lid:1,gz:[...D.ir],pu:.85,br:0};let tm=0,bk=null,nB=rnd(1.5,3),nE=[rnd(1,3),rnd(2,5)],nG=2,gt=[0,0],hT=[0,0,0],nH2=2,moving=!matchMedia('(prefers-reduced-motion: reduce)').matches;const Q=[];
+const at=(d,f)=>Q.push([tm+d,f]),blink=slow=>{bk={slow,t:0,l:S.lid,...(slow?{c:.42,h:rnd(.5,.8),o:.65}:{c:.03,h:.035,o:.22})}},
+// the usual blink, after studies of cats: shut in about 30 ms, then up in two parts, a quick one of about 30 ms and a slow one that dies away
+lift=u=>u<=0?0:u<.03?.55*u/.03:1-.45*Math.exp(-(u-.03)/.055),ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+// ears. Timing read off the 2026-12-28 video: one ear snaps half way (<0.07 s), waits about 0.2 s, snaps on until its back shows, stays about 3 s, comes back in about 0.35 s
+const ear=()=>({t:0,l:0,w:70,p:[0,0,0],v:[0,0,0],c:0,cv:0,ct:0,b:[0,0],nb:0}),EAR=[ear(),ear()];let hold=null,hr_=1.9,big=0,nO=rnd(5,9);
+const eset=(s,t,l,w)=>{const e=EAR[s];e.t=t;e.l=l;e.w=w},free=s=>tm>big||big_s!==s;let big_s=-1;
+function flick(s){const n=1+Math.floor(rnd(0,2.6));for(let k=0;k<n;k++){const a=rnd(.22,.48);at(k*.17,()=>{eset(s,a,rnd(.05,.16),85);EAR[s].ct=rnd(.25,.5)});at(k*.17+.065,()=>{eset(s,0,0,48);EAR[s].ct=0})}}
+function turnBack(s){const a=rnd(.95,1.15),b=rnd(1.75,2.05),h=rnd(1.2,3.2);big=tm+h+1.1;big_s=s;eset(s,a,.16,75);at(.09,()=>eset(s,a+.12,.22,9));const p=rnd(.17,.26);at(p,()=>eset(s,b,.32,60));at(p+.2,()=>eset(s,b+rnd(-.1,.08),.36,8));at(p+h*.5,()=>eset(s,b+rnd(-.2,.05),.32,30));
+ at(p+h,()=>eset(s,rnd(.8,1.),.18,26));at(p+h+.17,()=>eset(s,0,0,22));if(Math.random()<.45)at(rnd(.05,.3),()=>eset(1-s,rnd(.12,.3),.04,50))}
+function listen(){const s=Math.random()<.5?0:1,d=s?-1:1,y=d*rnd(.13,.26);if(!free(0)||!free(1))return;eset(s,rnd(.35,.65),rnd(.05,.12),75);at(.03,()=>eset(1-s,-rnd(.10,.22),0,55));at(.12,()=>{hold={y:S.hd[0],t:tm+.5};hT=[y,rnd(-.03,.04),-d*rnd(0,.05)];hr_=6.5;nH2=tm+rnd(2.5,5);gt=[d*.05,rnd(-.02,.03)];nG=tm+1.2});at(.45,()=>{for(const k of[0,1])eset(k,0,0,14)});at(1.2,()=>{hr_=1.9})}
+function earGo(s){if(free(s)){const r=Math.random();if(r<.42)flick(s);else if(r<.57&&tm>big)turnBack(s);else{const a=rnd(-.12,.75);eset(s,a,Math.max(0,a)*rnd(.1,.25),rnd(45,75));at(rnd(.7,2.4),()=>{if(free(s))eset(s,0,0,rnd(18,45))})}}nE[s]=tm+rnd(1.8,6.5)}
+function earStep(h){for(const s of[0,1]){const e=EAR[s],w=e.w;let T=e.t+.035*n1(tm*.9,20+s),L=e.l+.02*n1(tm*.7,30+s);if(hold){if(tm<hold.t)T+=(s?1:-1)*(hold.y-S.hd[0])*-1*Math.min(1,(hold.t-tm)/.25);else hold=null}
+  const f=(i,g,k,z)=>{e.v[i]+=(k*k*(g-e.p[i])-2*z*k*e.v[i])*h;e.p[i]+=e.v[i]*h};f(0,T,w,.78);f(1,L,w*.8,.85);f(2,e.p[0],55,.55);e.cv+=(75*75*(e.ct-e.c)-2*.7*75*e.cv)*h;e.c+=e.cv*h;
+  const o=s*4;S.er[o]=e.p[0];S.er[o+1]=e.p[1];S.er[o+2]=e.c;S.er[o+3]=Math.max(-.45,Math.min(.45,e.p[2]-e.p[0]))}}
+function step(dt){tm+=dt;for(let i=0;i<Q.length;i++)if(tm>=Q[i][0]){const f=Q[i][1];Q.splice(i--,1);f()}
+ if(!bk&&tm>nB)blink(Math.random()<.08);if(bk){bk.t+=dt;const b=bk,x=b.t;S.lid=b.l*(x<b.c?1-ease(x/b.c):b.slow?ease((x-b.c-b.h)/b.o):lift(x-b.c-b.h));if(x>b.c+b.h+b.o){bk=null;nB=tm+rnd(6,22)}}else S.lid+=((.95+.05*n1(tm*.23,5))-S.lid)*Math.min(1,dt*3);
+ for(const s of[0,1])if(tm>nE[s])earGo(s);const N=Math.max(1,Math.ceil(dt*240)),h=dt/N;if(tm>nO){listen();nO=tm+rnd(7,15)}for(let g=0;g<N;g++)earStep(h)
+ if(tm>nG){gt=Math.random()<.6?[0,0]:[rnd(-.06,.06),rnd(-.04,.04)];nG=tm+rnd(1,4)}if(tm>nH2){hT=[rnd(-.13,.13),rnd(-.05,.06),rnd(-.06,.06)];nH2=tm+rnd(2.5,7)}
+ const e=r=>1-Math.exp(-dt*r),vy=Math.max(-1,Math.min(1,st.y/60));for(let i=0;i<3;i++)S.hd[i]+=(hT[i]+(i?0:vy*.10)+.012*n1(tm*.7,i+1)-S.hd[i])*e(hr_);
+ const gx=Math.max(-.07,Math.min(.07,vy*.09)),gy=Math.max(-.08,Math.min(.10,st.x/90*.3));S.gz[0]+=(D.ir[0]+gx+gt[0]-S.gz[0])*e(14);S.gz[1]+=(D.ir[1]+gy+gt[1]-.02-S.gz[1])*e(14);S.pu+=((.80+.16*n1(tm*.17,9))-S.pu)*e(2);S.br=.5-.5*Math.cos(tm*2.6);S.hp[1]=S.br*.06}
+// ---- view
+const qs=new URLSearchParams(location.search),st={y:+(qs.get('y')??-22),x:+(qs.get('x')??6),d:+(qs.get('d')??1)},go={...st};
+// phones start with half the hairs, each one thicker, and fewer pixels (?lite=0 / ?lite=1 to compare)
+const lite=qs.has('lite')?qs.get('lite')!=='0':matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<=600,DR=lite?1.5:2;let dirty=true,photo=null,part=lite?.5:1;
+const sub=(a,b)=>a.map((v,i)=>v-b[i]),nr=a=>{const l=Math.hypot(...a);return a.map(v=>v/l)},cr=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dt3=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+function draw(){const r=Math.min(devicePixelRatio||1,DR),W=Math.round(cv.clientWidth*r),H=Math.round(cv.clientHeight*r);if(!W||!H)return;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+ // straight from the front the camera stands where the photo was taken: 30 cm away, at the height of the eyes; from 20 degrees on it is the usual one
+ const asp=W/H,Y=st.y*Math.PI/180,X=(st.x-6)*Math.PI/180,T=[0,.2-.9*Math.max(0,st.d-.6),-.4],far=50*st.d*Math.max(1,.92/asp),dist=30*Math.max(.7,st.d),dir=[Math.sin(Y)*Math.cos(X),Math.sin(X),Math.cos(Y)*Math.cos(X)];let e=T.map((v,i)=>v+dir[i]*dist),R=nr(cr([0,1,0],dir)),U=cr(dir,R),fw=dir.map(v=>-v),gy=dist/far/Math.tan(.2),gx=gy/asp,sx=0,sy=0;
+ if(photo){({e,R,U,fw,gx,gy,sx,sy}=photo)}
+ const n=4,z=200,A=(z+n)/(z-n),BB=-2*z*n/(z-n),m=new Float32Array(16);for(let i=0;i<3;i++){m[i*4]=R[i]*gx+fw[i]*sx;m[i*4+1]=U[i]*gy+fw[i]*sy;m[i*4+2]=fw[i]*A;m[i*4+3]=fw[i]}const de=dt3(fw,e);m[12]=-dt3(R,e)*gx-de*sx;m[13]=-dt3(U,e)*gy-de*sy;m[14]=-de*A+BB;m[15]=-de;
+ gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,W,H);gl.disable(gl.DEPTH_TEST);const use=P=>{gl.useProgram(P.p);const u=P.u;gl.uniform2f(u.res,W,H);if(u.vp)gl.uniformMatrix4fv(u.vp,false,m);if(u.eye)gl.uniform3fv(u.eye,e);if(u.lid)gl.uniform4f(u.lid,S.lid,S.lid,0,0);if(u.hd)gl.uniform3fv(u.hd,S.hd);if(u.hp)gl.uniform3fv(u.hp,S.hp);if(u.eL)gl.uniform4fv(u.eL,S.er.slice(0,4));if(u.eR)gl.uniform4fv(u.eR,S.er.slice(4,8));if(u.br)gl.uniform1f(u.br,S.br);if(u.px)gl.uniform1f(u.px,2/(gy*H));return u};
+ use(PB);gl.bindVertexArray(V0);gl.drawArrays(gl.TRIANGLES,0,3);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
+ use(PS);gl.bindVertexArray(VS);gl.drawElements(gl.TRIANGLES,nI,gl.UNSIGNED_INT,0);
+ use(PC);gl.bindVertexArray(VC);gl.drawElements(gl.TRIANGLES,nC,gl.UNSIGNED_INT,0);
+ // eye in the head's own space, for the depth of the iris
+ const rx=(v,a,g)=>{const c=Math.cos(g),s=Math.sin(g),k=cr(a,v),d=dt3(a,v);return v.map((q,i)=>q*c+k[i]*s+a[i]*d*(1-c))},o=[0,-3,-3];let l=sub(sub(e,o),S.hp);l=rx(rx(rx(l,[0,1,0],-S.hd[0]),[1,0,0],-S.hd[1]),[0,0,1],-S.hd[2]).map((v,i)=>v+o[i]);
+ const ue=use(PE);gl.bindVertexArray(VE);gl.uniform1f(ue.pu,S.pu);gl.uniform2fv(ue.gz,S.gz);gl.uniform3fv(ue.ve,l);for(const s of[1,-1]){gl.uniform1f(ue.sd,s);gl.drawElements(gl.TRIANGLES,si.length,gl.UNSIGNED_SHORT,0)}
+ let uh=use(PH);gl.uniform1f(uh.wk,1/Math.sqrt(part));gl.bindVertexArray(VH);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,8,Math.floor(nH*part));uh=use(PW);gl.uniform1f(uh.wk,1);gl.bindVertexArray(VW);gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,20,nw)}
+const lim=()=>{go.y=Math.max(-170,Math.min(170,go.y));go.x=Math.max(-22,Math.min(55,go.x));go.d=Math.max(.36,Math.min(1.5,go.d))};
+let lt=0,slow=0;(function loop(t=0){const raw=(t-lt)/1000,dt=Math.min(.05,Math.max(0,raw));lt=t;let mvd=0;if(moving){step(dt);dirty=true}for(const k in st){const d=go[k]-st[k];st[k]+=d*(1-Math.exp(-dt*11));mvd+=Math.abs(d)}
+ if(!document.hidden&&raw<.2){slow=slow*.96+(raw>.026?1:0)*.04;if(slow>.75&&part>(lite?.3:.4)&&tm>2){part-=.15;slow=0}} // fewer, thicker hairs on slow phones
+ if(mvd>1e-3||dirty){draw();dirty=false}requestAnimationFrame(loop)})();
+new ResizeObserver(()=>dirty=true).observe(cv);const pt=new Map;let pd=0,tap=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pt.set(e.pointerId,[e.clientX,e.clientY]);pd=0;tap=pt.size===1?[e.clientX,e.clientY,performance.now()]:null});
+cv.addEventListener('pointermove',e=>{const o=pt.get(e.pointerId);if(!o)return;const n=[e.clientX,e.clientY];pt.set(e.pointerId,n);if(tap&&Math.hypot(n[0]-tap[0],n[1]-tap[1])>8)tap=null;if(pt.size===1){go.y-=(n[0]-o[0])*.32;go.x+=(n[1]-o[1])*.25}else{const[a,b]=[...pt.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pd)go.d*=pd/d;pd=d}lim();dirty=true});
+cv.addEventListener('pointerup',()=>{if(tap&&performance.now()-tap[2]<350){moving=true;blink()}tap=null});for(const k of['pointerup','pointercancel'])cv.addEventListener(k,e=>{pt.delete(e.pointerId);pd=0});
+cv.addEventListener('wheel',e=>{e.preventDefault();go.d*=Math.exp(e.deltaY*.001);lim()},{passive:false});cv.addEventListener('keydown',e=>{const k={ArrowLeft:['y',-8],ArrowRight:['y',8],ArrowUp:['x',5],ArrowDown:['x',-5]}[e.key];if(k){go[k[0]]+=k[1]}else if(e.key==='+'||e.key===';')go.d*=.9;else if(e.key==='-')go.d*=1.1;else if(e.key===' '||e.key==='Enter')blink();else return;e.preventDefault();lim();dirty=true});
+msg.remove();bar.remove();
+window.CAT={EAR,flick,turnBack,listen,S,gl,draw,step,still(){moving=false},set(y,x,d){photo=null;Object.assign(st,{y,x,d});Object.assign(go,st);draw()},cam(p){photo=p;draw()},lite,get part(){return part},set part(v){part=v}};
+})().catch(e=>{const m=document.getElementById('m')||document.body.appendChild(document.createElement('div'));m.id='m';document.getElementById('b')?.remove();m.textContent='Could not show the cat: '+e.message});
+</script></body></html>

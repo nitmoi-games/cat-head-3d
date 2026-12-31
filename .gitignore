@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+__pycache__/
+# source photos and working files are private
+photos/
+work/
